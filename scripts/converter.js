@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const { ensureCollection } = require('./qdrant');
+const { ensureCollection } = require('./pinecone');
 const { processFile, regenerateStructuredKnowledge } = require('./processor');
 
 const rootDir = path.resolve(__dirname, '..');
@@ -33,7 +33,7 @@ async function runConversion() {
             const chunkCount = await processFile(filePath);
             totalChunks += chunkCount;
         }
-        console.log(`Indexed a total of ${totalChunks} chunks to QdrantDB.`);
+        console.log(`Indexed a total of ${totalChunks} chunks to Pinecone.`);
 
         // 4. Regenerate structured directories and consolidated training files
         await regenerateStructuredKnowledge();

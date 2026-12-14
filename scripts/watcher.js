@@ -116,12 +116,12 @@ const handleFileDelete = async (filePath) => {
 
         console.log(`[WATCHER] File DELETED: ${fileName}`);
         
-        // Delete points from Qdrant Cloud
+        // Delete points from Pinecone
         try {
-            const { deletePointsBySource } = require('./qdrant');
+            const { deletePointsBySource } = require('./pinecone');
             await deletePointsBySource(fileName);
         } catch (err) {
-            console.error(`[WATCHER ERROR] Failed to delete points for "${fileName}" from Qdrant:`, err.message);
+            console.error(`[WATCHER ERROR] Failed to delete points for "${fileName}" from Pinecone:`, err.message);
         }
 
         // Regenerate structured folders & consolidated files

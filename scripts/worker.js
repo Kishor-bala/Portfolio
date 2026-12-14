@@ -33,7 +33,8 @@ const worker = new Worker('document-processing', async (job) => {
 }, {
     connection: getRedisConnection(),
     concurrency: 1, // process one file at a time
-    checkCompatibility: false
+    checkCompatibility: false,
+    checkEvictionPolicy: false
 });
 
 worker.on('active', (job) => {

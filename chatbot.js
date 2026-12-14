@@ -2,6 +2,8 @@
 (function() {
     let history = [];
     let isGenerating = false;
+    let activeAbortController = null;
+    let stopStreamingRequested = false;
 
     // API Base URL (adjusts dynamically if hosted or local)
     const API_BASE = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' || window.location.protocol === 'file:') ? 'http://localhost:8080' : '';
@@ -13,6 +15,7 @@
     const chatbotMessages = document.getElementById('chatbot-messages');
     const chatbotForm = document.getElementById('chatbot-form');
     const chatbotInput = document.getElementById('chatbot-input');
+    const chatbotSendBtn = document.getElementById('chatbot-send-btn');
     const chatbotPromptBubble = document.getElementById('chatbot-prompt-bubble');
 
     // Ensure elements exist before binding
@@ -49,13 +52,67 @@
         }
     });
 
+    function setGeneratingUI(generating) {
+        isGenerating = generating;
+        if (!chatbotSendBtn) return;
+        if (generating) {
+            chatbotSendBtn.textContent = 'Stop';
+            chatbotSendBtn.classList.add('is-stopping');
+            chatbotSendBtn.type = 'button';
+        } else {
+            chatbotSendBtn.textContent = 'Send';
+            chatbotSendBtn.classList.remove('is-stopping');
+            chatbotSendBtn.type = 'submit';
+        }
+    }
+
+    if (chatbotSendBtn) {
+        chatbotSendBtn.addEventListener('click', () => {
+            if (isGenerating && chatbotSendBtn.classList.contains('is-stopping')) {
+                stopStreamingRequested = true;
+                if (activeAbortController) {
+                    activeAbortController.abort();
+                }
+            }
+        });
+    }
+
+    function attachCopyAction(bubbleEl, rawText) {
+        if (!bubbleEl || bubbleEl.querySelector('.msg-actions')) return;
+        const actions = document.createElement('div');
+        actions.className = 'msg-actions';
+
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'msg-copy-btn';
+        copyBtn.textContent = 'Copy';
+        copyBtn.addEventListener('click', async () => {
+            try {
+                await navigator.clipboard.writeText(rawText);
+                copyBtn.textContent = 'Copied!';
+                copyBtn.classList.add('copied');
+                setTimeout(() => {
+                    copyBtn.textContent = 'Copy';
+                    copyBtn.classList.remove('copied');
+                }, 1600);
+            } catch (_) {
+                copyBtn.textContent = 'Failed';
+            }
+        });
+
+        actions.appendChild(copyBtn);
+        bubbleEl.appendChild(actions);
+    }
+
     // Form Submission
     chatbotForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         const message = chatbotInput.value.trim();
         if (!message || isGenerating) return;
 
-        isGenerating = true;
+        stopStreamingRequested = false;
+        activeAbortController = new AbortController();
+        setGeneratingUI(true);
         chatbotInput.value = '';
 
         // Append User bubble
@@ -68,14 +125,14 @@
             oldSuggestions.remove();
         }
 
-        // Append typing indicator bubble
+        // Append three-dots Thinking indicator inside themed Minecraft bubble
         const bubbleEl = appendMessage('assistant', '');
         bubbleEl.innerHTML = `
-            <div class="typing-indicator-wrapper">
-                <div class="minecraft-spinner"></div>
+            <div class="typing-indicator-wrapper" aria-label="Loading">
+                <span class="thinking-dots"><span></span><span></span><span></span></span>
             </div>
         `;
-        scrollToBottom();
+        scrollToQuestion(userWrapper);
 
         try {
             // Format history for server api (role: user/model)
@@ -90,6 +147,7 @@
                 headers: {
                     'Content-Type': 'application/json'
                 },
+                signal: activeAbortController.signal,
                 body: JSON.stringify({
                     message: message,
                     history: apiHistory
@@ -100,24 +158,28 @@
 
             if (data.status === 'success') {
                 const reply = data.reply;
-                
+
                 // Clear typing spinner
                 bubbleEl.innerHTML = '';
-                
+
                 // Parse suggestions and clean text
                 const parsed = extractSuggestionsAndClean(reply);
-                
-                // Type reply content
+
+                // Stream reply word-by-word like ChatGPT with themed block cursor
                 await typeWriterEffect(bubbleEl, parsed.cleanText, userWrapper);
-                
-                // Render suggestions chips
+
+                // Attach Copy button
+                attachCopyAction(bubbleEl, parsed.cleanText);
+
+                // Render staggered suggestion chips
                 if (parsed.suggestions.length > 0) {
                     const sugContainer = document.createElement('div');
                     sugContainer.className = 'chatbot-suggestions';
-                    parsed.suggestions.forEach(sugText => {
+                    parsed.suggestions.forEach((sugText, idx) => {
                         const btn = document.createElement('button');
                         btn.type = 'button';
-                        btn.className = 'sug-chip';
+                        btn.className = 'sug-chip sug-animate';
+                        btn.style.animationDelay = `${idx * 75}ms`;
                         btn.setAttribute('data-question', sugText);
                         btn.innerHTML = `<span class="icon">➜</span> ${sugText}`;
                         sugContainer.appendChild(btn);
@@ -128,16 +190,20 @@
                 // Add to history list
                 history.push({ role: 'user', text: message });
                 history.push({ role: 'assistant', text: reply });
-                
                 scrollToQuestion(userWrapper);
             } else {
                 bubbleEl.innerHTML = `<span class="error-msg">⚠️ Error: ${data.message}</span>`;
             }
         } catch (err) {
-            bubbleEl.innerHTML = `<span class="error-msg">⚠️ Connection failed. Is the server running?</span>`;
-            console.error(err);
+            if (err.name === 'AbortError') {
+                bubbleEl.innerHTML = `<span class="thinking-stopped">Generation stopped.</span>`;
+            } else {
+                bubbleEl.innerHTML = `<span class="error-msg">⚠️ Connection failed. Is the server running?</span>`;
+                console.error(err);
+            }
         } finally {
-            isGenerating = false;
+            activeAbortController = null;
+            setGeneratingUI(false);
         }
     });
 
@@ -189,23 +255,33 @@
         return { cleanText, suggestions };
     }
 
-    // Typewriter effect streaming simulation
+    // ChatGPT-style word-by-word streaming effect with themed blinking block cursor
     function typeWriterEffect(element, text, userWrapper) {
         return new Promise((resolve) => {
-            const html = parseMarkdown(text);
-            element.style.opacity = '0';
-            element.innerHTML = html;
-            
-            element.style.transition = 'opacity 0.2s ease';
-            setTimeout(() => {
-                element.style.opacity = '1';
-                if (userWrapper) {
-                    scrollToQuestion(userWrapper);
-                } else {
-                    scrollToBottom();
+            const tokens = text.match(/(\s+|\S+)/g) || [text];
+            let index = 0;
+            let currentText = '';
+            if (userWrapper) scrollToQuestion(userWrapper);
+
+            function step() {
+                if (stopStreamingRequested || index >= tokens.length) {
+                    element.innerHTML = parseMarkdown(stopStreamingRequested ? currentText : text);
+                    resolve();
+                    return;
                 }
-                resolve();
-            }, 50);
+
+                // Reveal 3-4 tokens per tick at 10ms for fast, smooth ChatGPT-like streaming
+                const chunkSize = tokens.length > 60 ? 4 : 3;
+                for (let c = 0; c < chunkSize && index < tokens.length; c++) {
+                    currentText += tokens[index++];
+                }
+
+                element.innerHTML = parseMarkdown(currentText) + '<span class="stream-cursor" aria-hidden="true">▌</span>';
+
+                setTimeout(step, 10);
+            }
+
+            step();
         });
     }
 
@@ -223,7 +299,10 @@
             return `<h${level}>${content}</h${level}>`;
         });
 
-        // Bold (**text**)
+        // Standalone bold headings on their own line (**Heading**)
+        html = html.replace(/^\*\*([^*\n]+)\*\*\s*$/gm, '<div class="chat-heading">$1</div>');
+
+        // Inline Bold (**text**)
         html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
 
         // Lists (* or -)
@@ -270,12 +349,13 @@
             return `<a href="${cleanUrl}" target="_blank">${linkText}</a>`;
         });
 
-        // Convert line breaks
+        // Convert line breaks (skip extra <br> around block elements)
         return html.split('\n').map(line => {
-            if (line.startsWith('<ul') || line.startsWith('<ol') || line.startsWith('</ul') || line.startsWith('</ol') || line.startsWith('<li') || line.startsWith('<h') || line.startsWith('</h')) {
+            if (!line.trim()) return '';
+            if (line.startsWith('<ul') || line.startsWith('<ol') || line.startsWith('</ul') || line.startsWith('</ol') || line.startsWith('<li') || line.startsWith('<h') || line.startsWith('</h') || line.startsWith('<div class="chat-heading">')) {
                 return line;
             }
             return line + '<br>';
-        }).join('\n').replace(/(<br>\n?)+/g, '<br>');
+        }).filter(Boolean).join('\n');
     }
 })();

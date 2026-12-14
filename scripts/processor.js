@@ -3,7 +3,7 @@ const path = require('path');
 const crypto = require('crypto');
 const pdf = require('pdf-parse');
 const { getDocumentEmbedding } = require('./embedder');
-const { upsertPoints, deletePointsBySource } = require('./qdrant');
+const { upsertPoints, deletePointsBySource } = require('./pinecone');
 
 // Paths
 const rootDir = path.resolve(__dirname, '..');

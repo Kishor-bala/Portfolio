@@ -24,6 +24,7 @@ const CACHE_TTL_SECONDS    = parseInt(process.env.CACHE_TTL_SECONDS    || '86400
 const REDIS_MAX_MEMORY_MB  = parseInt(process.env.REDIS_MAX_MEMORY_MB  || '30');   // your plan limit
 const MAX_REPLY_BYTES      = 8000;   // ~8KB cap per cached reply (prevents huge entries)
 const CACHE_KEY_PREFIX     = 'lasak:chat:cache:';
+const RAG_CACHE_PREFIX     = 'lasak:rag:cache:';
 const FAQ_ZSET_KEY         = 'lasak:faq:hits';      // sorted set: hash → hit count
 const FAQ_TEXT_PREFIX      = 'lasak:faq:text:';     // hash → original question text
 const MAX_FAQ_ENTRIES      = 100;                   // ~300KB max for all FAQ entries @ 3KB each
@@ -261,7 +262,11 @@ async function getCacheStats() {
 async function flushCache() {
     try {
         const client = getRedisClient();
-        const keys = await client.keys(`${CACHE_KEY_PREFIX}*`);
+        const [chatKeys, ragKeys] = await Promise.all([
+            client.keys(`${CACHE_KEY_PREFIX}*`),
+            client.keys(`${RAG_CACHE_PREFIX}*`)
+        ]);
+        const keys = [...chatKeys, ...ragKeys];
         if (keys.length === 0) return 0;
         await client.del(...keys);
         console.log(`[CACHE] Flushed ${keys.length} cache entries.`);
@@ -272,9 +277,44 @@ async function flushCache() {
     }
 }
 
+/**
+ * Retrieves cached RAG DB context for a question so Gemini + Pinecone can be skipped
+ * while Groq still generates a fresh, non-repetitive response.
+ */
+async function getCachedRagContext(question) {
+    try {
+        const client = getRedisClient();
+        const hash = buildCacheKey(question).replace(CACHE_KEY_PREFIX, '');
+        const raw = await client.get(`${RAG_CACHE_PREFIX}${hash}`);
+        if (!raw) return null;
+        console.log(`[RAG CACHE HIT] "${question.substring(0, 60)}..." → key: ${hash.slice(-8)}`);
+        return raw;
+    } catch (err) {
+        console.warn('[CACHE WARNING] getCachedRagContext failed:', err.message);
+        return null;
+    }
+}
+
+/**
+ * Stores retrieved RAG DB context in Redis with TTL.
+ */
+async function setCachedRagContext(question, contextText) {
+    try {
+        if (!contextText || !contextText.trim()) return;
+        const client = getRedisClient();
+        const hash = buildCacheKey(question).replace(CACHE_KEY_PREFIX, '');
+        await client.set(`${RAG_CACHE_PREFIX}${hash}`, contextText, 'EX', CACHE_TTL_SECONDS);
+        console.log(`[RAG CACHE SET] Stored DB context for "${question.substring(0, 60)}..." TTL: ${CACHE_TTL_SECONDS}s`);
+    } catch (err) {
+        console.warn('[CACHE WARNING] setCachedRagContext failed:', err.message);
+    }
+}
+
 module.exports = {
     getCachedResponse,
     setCachedResponse,
+    getCachedRagContext,
+    setCachedRagContext,
     getCacheStats,
     flushCache,
     normalizeQuestion,

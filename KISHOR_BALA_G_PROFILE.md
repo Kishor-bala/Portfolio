@@ -47,6 +47,9 @@ Computer Science and Engineering student with strong interests in Artificial Int
 - Learned PowerApps and Web Development
 - Developed a company website showcasing products, services, and demo projects
 
+## Cybernault - Cloud & Development Intern
+- Gained hands-on industry experience in cloud-ready development, automation workflows, and real-world software engineering tasks
+
 ## Lasak Technologies - AI & Web Development Intern
 - June 8, 2026 – July 8, 2026
 - Worked on RAG systems, embeddings, vector databases, Redis caching, job queues, rate limiting, backend integrations, DevOps basics, and n8n workflows

@@ -13,7 +13,7 @@ if (typeof globalThis.fetch === 'function') {
     };
 }
 
-const QDRANT_URL = process.env.QDRANT_URL || 'https://677dc875-eec2-41c1-9cd6-f70a293b23e8.eu-west-1-0.aws.cloud.qdrant.io';
+const QDRANT_URL = process.env.QDRANT_URL || process.env.Qdrant_URL || 'https://677dc875-eec2-41c1-9cd6-f70a293b23e8.eu-west-1-0.aws.cloud.qdrant.io';
 const QDRANT_API_KEY = process.env.QDRANT_API_KEY || undefined;
 const COLLECTION_NAME = process.env.QDRANT_COLLECTION || 'lasak_knowledge';
 

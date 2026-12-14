@@ -18,7 +18,16 @@ const clock = new THREE.Clock();
 let isAxeEquipped = false;
 let clickBoxesInstruction;
 const breakableBlocks = [];
-const skillsList = ["Python", "C++", "Cloud Computing", "DBMS", "MERN Stack", "n8n Automations", "Linux"];
+const skillsList = [
+    "MERN Full-Stack",
+    "Agentic AI & RAG",
+    "n8n Workflow Automation",
+    "Cloud Infrastructure",
+    "Linux Administration",
+    "Server Management",
+    "Computer Networking",
+    "Docker & CI/CD"
+];
 let skillsRevealed = 0;
 let isScrollLocked = false;
 const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -27,7 +36,7 @@ const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 const mobs = [];
 
 // === TYPEWRITER EFFECT ===
-const roles = ["Web Development", "DevOps", "Cloud Computing"];
+const roles = ["AI Engineer", "Cloud Computing", "Software Development"];
 let roleIndex = 0;
 let charIndex = 0;
 
@@ -318,32 +327,113 @@ function createTextSprite(text, fontSize = 40, color = 'white', bgColor = null) 
     return sprite;
 }
 
+/**
+ * Generates an authentic 16x16 pixel-art Minecraft block texture (stone/deepslate + ore veins + pixel bevel).
+ */
+function createMinecraftSkillTexture(oreRgb, stoneRgb = [110, 110, 116]) {
+    const size = 16;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+
+    // Deterministic pseudo-random helper per pixel so textures look crisp & consistent
+    let seed = oreRgb[0] * 31 + oreRgb[1] * 17 + oreRgb[2] * 13;
+    const rand = () => {
+        seed = (seed * 16807) % 2147483647;
+        return (seed - 1) / 2147483646;
+    };
+
+    // 1. Stone / deepslate base with Minecraft-style mottled pixel noise
+    for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+            const isEdge = x === 0 || y === 0 || x === size - 1 || y === size - 1;
+            const isHighlight = (x === 1 && y < size - 1) || (y === 1 && x < size - 1);
+            const delta = Math.floor((rand() - 0.5) * 28);
+            let r = stoneRgb[0] + delta;
+            let g = stoneRgb[1] + delta;
+            let b = stoneRgb[2] + delta;
+
+            if (isEdge) {
+                r -= 32; g -= 32; b -= 32;
+            } else if (isHighlight) {
+                r += 16; g += 16; b += 16;
+            }
+
+            ctx.fillStyle = `rgb(${Math.max(0, Math.min(255, r))},${Math.max(0, Math.min(255, g))},${Math.max(0, Math.min(255, b))})`;
+            ctx.fillRect(x, y, 1, 1);
+        }
+    }
+
+    // 2. Classic Minecraft ore clusters (2x2 and L-shaped ore veins inside the border)
+    const clusters = [
+        [3, 3], [4, 3], [3, 4],
+        [10, 4], [11, 4], [11, 5],
+        [6, 8], [7, 8], [7, 9], [8, 9],
+        [3, 11], [4, 11], [4, 12],
+        [11, 10], [12, 10], [11, 11]
+    ];
+
+    clusters.forEach(([cx, cy], idx) => {
+        const shade = idx % 3 === 0 ? 25 : idx % 3 === 1 ? 0 : -25;
+        const r = Math.max(0, Math.min(255, oreRgb[0] + shade));
+        const g = Math.max(0, Math.min(255, oreRgb[1] + shade));
+        const b = Math.max(0, Math.min(255, oreRgb[2] + shade));
+        ctx.fillStyle = `rgb(${r},${g},${b})`;
+        ctx.fillRect(cx, cy, 1, 1);
+    });
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
+    tex.needsUpdate = true;
+    return tex;
+}
+
 function createSpecialScenes() {
-    // 1. The 7 Skills Sandstone Blocks (Tightly packed, horizontally centered around Z = -10)
+    // 1. The 8 Skills Minecraft Ore Blocks (Centered around Z = -10)
     const isMobile = window.innerWidth <= 768;
+    const oreThemes = [
+        { ore: [23, 221, 98],   stone: [112, 112, 118], particle: 0x17dd62 }, // Emerald Ore
+        { ore: [74, 237, 217],  stone: [108, 110, 116], particle: 0x4aedd9 }, // Diamond Ore
+        { ore: [255, 48, 48],   stone: [110, 108, 112], particle: 0xff3030 }, // Redstone Ore
+        { ore: [252, 238, 75],  stone: [114, 112, 108], particle: 0xfcee4b }, // Gold Ore
+        { ore: [54, 104, 224],  stone: [106, 110, 120], particle: 0x3668e0 }, // Lapis Ore
+        { ore: [184, 107, 255], stone: [92, 86, 104],   particle: 0xb86bff }, // Amethyst Deepslate
+        { ore: [224, 115, 68],  stone: [112, 108, 104], particle: 0xe07344 }, // Copper Ore
+        { ore: [216, 175, 147], stone: [110, 110, 114], particle: 0xd8af93 }  // Iron Ore
+    ];
+
     skillsList.forEach((skill, i) => {
-        const mat = new THREE.MeshStandardMaterial({ color: 0xeeddcc, roughness: 0.9 });
+        const theme = oreThemes[i % oreThemes.length];
+        const tex = createMinecraftSkillTexture(theme.ore, theme.stone);
+        const mat = new THREE.MeshStandardMaterial({
+            map: tex,
+            roughness: 0.78,
+            metalness: 0.12
+        });
         const box = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.2, 1.2), mat);
-        
+
         let bx = -10;
         let by = -1.0;
-        let boxZ = -5.5 - (i * 1.5);
-        
+        let boxZ = -4.75 - (i * 1.5); // 8 blocks centered around Z = -10 (-4.75 to -15.25)
+
         if (isMobile) {
             if (i < 4) {
                 // Top row (4 boxes)
                 by = 1.0;
-                boxZ = -7.75 - (i * 1.5); // Spans -7.75 to -12.25
+                boxZ = -7.75 - (i * 1.5);
             } else {
-                // Bottom row (3 boxes)
+                // Bottom row (4 boxes)
                 by = -0.5;
-                boxZ = -8.5 - ((i - 4) * 1.5); // Spans -8.5 to -11.5
+                boxZ = -7.75 - ((i - 4) * 1.5);
             }
         }
-        
+
         box.position.set(bx, by, boxZ);
         box.castShadow = true;
-        box.userData = { isBreakable: true, skill: skill };
+        box.userData = { isBreakable: true, skill: skill, particleColor: theme.particle };
         scene.add(box);
         breakableBlocks.push(box);
     });
@@ -419,38 +509,167 @@ function createSpecialScenes() {
 
 
 
-    // 3. Connect With Me House (Red & Silver, Evening, X = -80, Z = -80)
-    const matRed = new THREE.MeshStandardMaterial({ color: 0xaa2222, roughness: 0.8 });
-    const matSilver = new THREE.MeshStandardMaterial({ color: 0xcccccc, metalness: 0.6, roughness: 0.4 });
+    // 3. Connect With Me — Cozy Minecraft Evening Cottage with Ore Accents (X = -80, Z = -80)
+    function createMinecraftBlockTex(baseRgb, pattern = 'stone') {
+        const size = 16;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        let seed = baseRgb[0] * 19 + baseRgb[1] * 37 + baseRgb[2] * 53;
+        const rand = () => {
+            seed = (seed * 16807) % 2147483647;
+            return (seed - 1) / 2147483646;
+        };
+
+        for (let y = 0; y < size; y++) {
+            for (let x = 0; x < size; x++) {
+                let delta = Math.floor((rand() - 0.5) * 24);
+                if (pattern === 'planks') {
+                    // Horizontal plank seams every 4 pixels + wood grain
+                    if (y % 4 === 0) delta -= 28;
+                    else delta += Math.floor(Math.sin(x * 0.7 + y) * 6);
+                } else if (pattern === 'log') {
+                    // Vertical bark stripes
+                    if (x % 3 === 0) delta -= 20;
+                } else if (pattern === 'cobble') {
+                    // Cobblestone block joints
+                    if (x === 0 || y === 0 || (y === 8 && x < 15) || (x === 8 && y < 8) || (x === 5 && y >= 8)) {
+                        delta -= 30;
+                    }
+                }
+                const r = Math.max(0, Math.min(255, baseRgb[0] + delta));
+                const g = Math.max(0, Math.min(255, baseRgb[1] + delta));
+                const b = Math.max(0, Math.min(255, baseRgb[2] + delta));
+                ctx.fillStyle = `rgb(${r},${g},${b})`;
+                ctx.fillRect(x, y, 1, 1);
+            }
+        }
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.magFilter = THREE.NearestFilter;
+        tex.minFilter = THREE.NearestFilter;
+        tex.generateMipmaps = false;
+        return tex;
+    }
+
+    const matCobble = new THREE.MeshStandardMaterial({ map: createMinecraftBlockTex([118, 118, 124], 'cobble'), roughness: 0.92 });
+    const matOakPlank = new THREE.MeshStandardMaterial({ map: createMinecraftBlockTex([168, 122, 74], 'planks'), roughness: 0.85 });
+    const matOakLog = new THREE.MeshStandardMaterial({ map: createMinecraftBlockTex([96, 66, 38], 'log'), roughness: 0.9 });
+    const matRoof = new THREE.MeshStandardMaterial({ map: createMinecraftBlockTex([120, 58, 42], 'planks'), roughness: 0.8 });
+    const matWarmWindow = new THREE.MeshStandardMaterial({
+        color: 0xffcf70,
+        emissive: 0xff9922,
+        emissiveIntensity: 0.95,
+        roughness: 0.25
+    });
+    const matDoor = new THREE.MeshStandardMaterial({ map: createMinecraftBlockTex([112, 74, 42], 'planks'), roughness: 0.85 });
+    const matLantern = new THREE.MeshStandardMaterial({ color: 0xffe484, emissive: 0xffaa22, emissiveIntensity: 1.5, roughness: 0.2 });
+
+    const oreMats = [
+        new THREE.MeshStandardMaterial({ map: createMinecraftSkillTexture([252, 238, 75], [116, 114, 112]), roughness: 0.78 }), // Gold Ore
+        new THREE.MeshStandardMaterial({ map: createMinecraftSkillTexture([74, 237, 217], [112, 114, 120]), roughness: 0.75 }), // Diamond Ore
+        new THREE.MeshStandardMaterial({ map: createMinecraftSkillTexture([23, 221, 98], [114, 114, 118]), roughness: 0.75 }),  // Emerald Ore
+        new THREE.MeshStandardMaterial({ map: createMinecraftSkillTexture([255, 48, 48], [112, 110, 114]), roughness: 0.78 }),  // Redstone Ore
+        new THREE.MeshStandardMaterial({ map: createMinecraftSkillTexture([54, 104, 224], [110, 112, 122]), roughness: 0.78 })  // Lapis Ore
+    ];
+
     const houseGrp = new THREE.Group();
-    for(let x=-4; x<=4; x++) {
-        for(let z=-4; z<=4; z++) {
-            for(let y=1; y<=5; y++) {
-                if(Math.abs(x)==4 || Math.abs(z)==4) {
-                    if (x===0 && z===4 && y<=2) continue; // Door
-                    const m = new THREE.Mesh(new THREE.BoxGeometry(1,1,1), Math.random() > 0.5 ? matRed : matSilver);
-                    m.position.set(x, y, z);
-                    m.castShadow = true;
-                    m.frustumCulled = false;
-                    houseGrp.add(m);
+    const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+
+    const addHouseBlock = (mat, x, y, z) => {
+        const m = new THREE.Mesh(boxGeo, mat);
+        m.position.set(x, y, z);
+        m.castShadow = true;
+        m.receiveShadow = true;
+        m.frustumCulled = false;
+        houseGrp.add(m);
+        return m;
+    };
+
+    // Foundation & Front Porch Yard (y = 0)
+    for (let x = -5; x <= 5; x++) {
+        for (let z = -5; z <= 7; z++) {
+            const isPorch = z >= 4 && Math.abs(x) <= 2;
+            const isBorder = Math.abs(x) === 5 || z === -5 || z === 7;
+            addHouseBlock(isPorch || isBorder ? matCobble : matOakPlank, x, 0, z);
+        }
+    }
+
+    // Walls (y = 1..5) with Oak Log Corners, Ore-Studded Base, and Warm Glowing Windows
+    let oreIdx = 0;
+    for (let x = -4; x <= 4; x++) {
+        for (let z = -4; z <= 4; z++) {
+            if (Math.abs(x) !== 4 && Math.abs(z) !== 4) continue;
+            const isCorner = Math.abs(x) === 4 && Math.abs(z) === 4;
+
+            for (let y = 1; y <= 5; y++) {
+                // Front Doorway (z = 4, x = 0, y = 1..2)
+                if (z === 4 && x === 0 && y <= 2) {
+                    const doorPanel = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1, 0.22), matDoor);
+                    doorPanel.position.set(x, y, z - 0.15);
+                    doorPanel.frustumCulled = false;
+                    houseGrp.add(doorPanel);
+                    continue;
+                }
+
+                // Glowing Evening Windows (Front & Sides)
+                const isFrontWin = z === 4 && Math.abs(x) === 2 && y === 3;
+                const isSideWin = Math.abs(x) === 4 && Math.abs(z) <= 1 && y === 3;
+                if (isFrontWin || isSideWin) {
+                    addHouseBlock(matWarmWindow, x, y, z);
+                    continue;
+                }
+
+                if (isCorner) {
+                    addHouseBlock(matOakLog, x, y, z);
+                } else if (y === 1) {
+                    // Embed glowing Minecraft ores along the cobblestone foundation
+                    const useOre = (Math.abs(x) + Math.abs(z)) % 3 === 0;
+                    addHouseBlock(useOre ? oreMats[oreIdx++ % oreMats.length] : matCobble, x, y, z);
+                } else {
+                    addHouseBlock(matOakPlank, x, y, z);
                 }
             }
         }
     }
-    // Roof
-    for(let x=-5; x<=5; x++) {
-        for(let z=-5; z<=5; z++) {
-            const m = new THREE.Mesh(new THREE.BoxGeometry(1,1,1), matSilver);
-            m.position.set(x, 6, z);
-            m.frustumCulled = false;
-            houseGrp.add(m);
+
+    // Porch Pillars & Glowing Evening Lanterns
+    [-2, 2].forEach((px, idx) => {
+        addHouseBlock(oreMats[idx], px, 1, 6);
+        addHouseBlock(matOakLog, px, 2, 6);
+        addHouseBlock(matOakLog, px, 3, 6);
+        const lantern = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.52, 0.42), matLantern);
+        lantern.position.set(px, 3.76, 6);
+        lantern.frustumCulled = false;
+        houseGrp.add(lantern);
+    });
+
+    // Warm Evening PointLight on Porch
+    const porchLight = new THREE.PointLight(0xff9933, 4.5, 24);
+    porchLight.position.set(0, 3.8, 6.2);
+    houseGrp.add(porchLight);
+
+    // Stepped Minecraft Gable Roof (y = 6..8)
+    for (let step = 0; step < 3; step++) {
+        const y = 6 + step;
+        const xSpan = 5 - step;
+        for (let x = -xSpan; x <= xSpan; x++) {
+            for (let z = -5; z <= 5; z++) {
+                addHouseBlock(matRoof, x, y, z);
+            }
         }
     }
+
+    // Cobblestone Chimney
+    for (let y = 6; y <= 9; y++) {
+        addHouseBlock(matCobble, -3, y, -3);
+    }
+
     houseGrp.position.set(-80, 0, -80);
     scene.add(houseGrp);
 
-    // Player at House
-    buildMob(0xffccaa, 0x00aaff, 0x0000aa, -75, 2, -75, 'player');
+    // Detailed Minecraft Player standing on the front yard
+    buildMob(0xf2c19c, 0x00a8c6, 0x2b3a8c, -76, 0.5, -73.5, 'player');
     // Birds
     buildMob(0xffffff, 0x000000, 0xff0000, -80, 15, -80, 'bird');
     buildMob(0xaaaaaa, 0x000000, 0xff0000, -82, 16, -78, 'bird');
@@ -459,24 +678,74 @@ function createSpecialScenes() {
 function buildMob(cHead, cShirt, cPants, x, y, z, type) {
     const group = new THREE.Group();
     group.position.set(x, y, z);
-    const mH = new THREE.MeshStandardMaterial({ color: cHead });
-    const mS = new THREE.MeshStandardMaterial({ color: cShirt });
-    const mP = new THREE.MeshStandardMaterial({ color: cPants });
+    const mH = new THREE.MeshStandardMaterial({ color: cHead, roughness: 0.85 });
+    const mS = new THREE.MeshStandardMaterial({ color: cShirt, roughness: 0.8 });
+    const mP = new THREE.MeshStandardMaterial({ color: cPants, roughness: 0.85 });
 
-    if(type === 'bird') {
+    if (type === 'bird') {
         const body = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 1), mH);
-        const lWing = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.1, 0.5), mS); lWing.position.set(-1,0,0);
-        const rWing = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.1, 0.5), mS); rWing.position.set(1,0,0);
+        const lWing = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.1, 0.5), mS); lWing.position.set(-1, 0, 0);
+        const rWing = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.1, 0.5), mS); rWing.position.set(1, 0, 0);
         group.add(body, lWing, rWing);
-        mobs.push({ type: 'bird', group, wings: [lWing, rWing], baseX: x, baseZ: z, phase: Math.random()*10 });
+        mobs.push({ type: 'bird', group, wings: [lWing, rWing], baseX: x, baseZ: z, phase: Math.random() * 10 });
     } else {
-        const head = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.8, 0.8), mH); head.position.y = 2;
-        const body = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.2, 0.4), mS); body.position.y = 1;
-        const lA = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1, 0.3), mH); lA.position.set(-0.6, 1.5, 0);
-        const rA = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1, 0.3), mH); rA.position.set(0.6, 1.5, 0);
-        const lL = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1, 0.3), mP); lL.position.set(-0.2, 0.5, 0);
-        const rL = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1, 0.3), mP); rL.position.set(0.2, 0.5, 0);
-        group.add(head, body, lA, rA, lL, rL);
+        // Detailed Steve-style Minecraft Human with face, hair, boots & pivoted limbs
+        const mHair = new THREE.MeshStandardMaterial({ color: 0x3b2416, roughness: 0.9 });
+        const mEyeWhite = new THREE.MeshStandardMaterial({ color: 0xffffff });
+        const mEyePupil = new THREE.MeshStandardMaterial({ color: 0x3b66cc });
+        const mBoot = new THREE.MeshStandardMaterial({ color: 0x2a2a30, roughness: 0.9 });
+
+        const headGrp = new THREE.Group();
+        headGrp.position.y = 2.15;
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.76, 0.76), mH);
+        const hairTop = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.22, 0.8), mHair);
+        hairTop.position.y = 0.31;
+        const hairBack = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.52, 0.18), mHair);
+        hairBack.position.set(0, 0.04, -0.32);
+
+        // Eyes on front face (+Z)
+        [-0.18, 0.18].forEach(ex => {
+            const w = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.1, 0.04), mEyeWhite);
+            w.position.set(ex, 0.02, 0.39);
+            const p = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 0.05), mEyePupil);
+            p.position.set(ex > 0 ? ex - 0.03 : ex + 0.03, 0.02, 0.395);
+            headGrp.add(w, p);
+        });
+        headGrp.add(head, hairTop, hairBack);
+
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.76, 1.0, 0.42), mS);
+        body.position.y = 1.28;
+
+        // Shoulder-pivoted arms (sleeve + skin forearm)
+        const makeArm = (ax) => {
+            const pivot = new THREE.Group();
+            pivot.position.set(ax, 1.72, 0);
+            const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.38, 0.36), mS);
+            sleeve.position.y = -0.19;
+            const forearm = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.62, 0.34), mH);
+            forearm.position.y = -0.68;
+            pivot.add(sleeve, forearm);
+            return pivot;
+        };
+        const lA = makeArm(-0.56);
+        const rA = makeArm(0.56);
+
+        // Hip-pivoted legs (pants + dark boots)
+        const makeLeg = (lx) => {
+            const pivot = new THREE.Group();
+            pivot.position.set(lx, 0.78, 0);
+            const leg = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.62, 0.36), mP);
+            leg.position.y = -0.31;
+            const boot = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.18, 0.38), mBoot);
+            boot.position.y = -0.69;
+            pivot.add(leg, boot);
+            return pivot;
+        };
+        const lL = makeLeg(-0.2);
+        const rL = makeLeg(0.2);
+
+        group.rotation.y = 0.35;
+        group.add(headGrp, body, lA, rA, lL, rL);
         mobs.push({ type: 'human', group, limbs: [lA, rA, lL, rL] });
     }
     scene.add(group);
@@ -577,7 +846,7 @@ function setupInteractions() {
             }
 
             for(let i=0; i<10; i++) {
-                const p = new THREE.Mesh(new THREE.BoxGeometry(0.3,0.3,0.3), new THREE.MeshBasicMaterial({color:0xeeddcc}));
+                const p = new THREE.Mesh(new THREE.BoxGeometry(0.3,0.3,0.3), new THREE.MeshBasicMaterial({color: hit.userData.particleColor || 0xeeddcc}));
                 p.position.copy(hit.position);
                 p.userData = { vx: (Math.random()-0.5)*3, vy: Math.random()*3, vz: (Math.random()-0.5)*3 };
                 scene.add(p);

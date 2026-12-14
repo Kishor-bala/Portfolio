@@ -2,14 +2,14 @@
  * scripts/reindex.js
  * 
  * One-shot reindex script to re-embed all knowledge documents into Qdrant
- * using the NVIDIA API (with Gemini fallback) embedding model.
+ * using Google Gemini embedding model (768-dim).
  * 
  * Usage:
  *   npm run reindex
  * 
  * This will:
  *   1. Walk through all files in the knowledge/ directory recursively
- *   2. Also process knowledge.txt and lasak_data.json from the root
+ *   2. Ensure the Qdrant collection is created with 768-dim Cosine configuration
  *   3. Parse, chunk, embed (Gemini API), and upsert to Qdrant
  *   4. Log progress for each file
  */
@@ -19,8 +19,8 @@ require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
 const { processFile } = require('./processor');
-const { ensureCollection } = require('./qdrant');
-const { EMBEDDING_DIM } = require('./embedder');
+const { ensureCollection } = require('./pinecone');
+const { EMBEDDING_DIM, GEMINI_MODEL } = require('./embedder');
 
 const rootDir = path.resolve(__dirname, '..');
 const knowledgeDir = path.join(rootDir, 'knowledge');
@@ -58,13 +58,13 @@ function collectFiles(dir) {
 async function main() {
     console.log('===========================================');
     console.log('  LASAK AI — Embedding Reindexer  ');
-    console.log(`  Model: NVIDIA nv-embedqa-e5-v5 (${EMBEDDING_DIM}-dim)  `);
+    console.log(`  Model: Gemini ${GEMINI_MODEL} (${EMBEDDING_DIM}-dim)  `);
     console.log('===========================================\n');
 
-    // Step 1: Ensure the Qdrant collection exists
-    console.log('[REINDEX] Ensuring Qdrant collection is ready...');
+    // Step 1: Ensure the Pinecone index exists
+    console.log('[REINDEX] Ensuring Pinecone index is ready...');
     await ensureCollection();
-    console.log('[REINDEX] Qdrant collection verified.\n');
+    console.log('[REINDEX] Pinecone index verified.\n');
 
     // Step 2: Collect all files to process
     const knowledgeFiles = collectFiles(knowledgeDir);
@@ -114,8 +114,8 @@ async function main() {
     console.log('===========================================');
     console.log(`  Files processed : ${successCount} succeeded, ${failCount} failed`);
     console.log(`  Total chunks    : ${totalChunks}`);
-    console.log(`  Qdrant collection: lasak_knowledge`);
-    console.log(`  Embedding model : NVIDIA nv-embedqa-e5-v5 (${EMBEDDING_DIM}-dim)`);
+    console.log(`  Pinecone index  : ${process.env.PINECONE_INDEX || 'portfolio-knowledge'}`);
+    console.log(`  Embedding model : Gemini ${GEMINI_MODEL} (${EMBEDDING_DIM}-dim)`);
     console.log('===========================================\n');
 
     if (failCount > 0) {
